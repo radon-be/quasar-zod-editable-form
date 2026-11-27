@@ -1,6 +1,6 @@
 {
   "name": "@radon-be/quasar-app-extension-zod-form",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "A Quasar form component that uses Zod typing to render form elements.",
   "type": "module",
   "author": "@radon-be",
