@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "tsc --watch",
-    "build:js": "tsc -p tsconfig.build.json && copyfiles -u 1 src/**/*.vue dist",
+    "build:js": "vite build",
     "build:types": "vue-tsc --declaration --emitDeclarationOnly --declarationDir dist/types -p tsconfig.types.json",
     "build": "node -e \"require('fs').rmSync('dist', {recursive:true,force:true})\" && npm run build:js && npm run build:types",
     "preview": "vite preview",
@@ -34,18 +34,20 @@
   "devDependencies": {
     "@quasar/app-vite": "^2.6.0",
     "@types/node": "^24.12.2",
-    "copyfiles": "^2.4.1",
+    "@vitejs/plugin-vue": "^6.0.6",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.2",
-    "vue-tsc": "^3.2.8"
+    "vite": "^8.0.11",
+    "vue-tsc": "^3.2.8",
+    "zod": "^4.4.3"
   },
   "dependencies": {
-    "radashi": "^12.9.0",
-    "zod": "^4.4.3"
+    "radashi": "^12.9.0"
   },
   "peerDependencies": {
     "quasar": "^2.18.0",
-    "vue": "^3.5.0"
+    "vue": "^3.5.0",
+    "zod": "^4.4.3"
   },
   "quasar": {
     "appExtension": {

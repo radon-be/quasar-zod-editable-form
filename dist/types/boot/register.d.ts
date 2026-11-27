@@ -1,2 +1,4 @@
-declare const _default: import("@quasar/app-vite").BootCallback;
-export default _default;
+import type { App } from 'vue';
+export default function register({ app }: {
+    app: App;
+}): void;

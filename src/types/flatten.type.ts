@@ -19,12 +19,11 @@ export type Primitive = string | number | boolean | bigint | symbol | null | und
 export type FlattenObjectKeys<T, P extends string = '', D extends number = 4> = [D] extends [0]
   ? never
   : {
-  [K in keyof T & string]:
-    NonNullable<T[K]> extends Primitive
-      ? `${P}${K}`
-      : NonNullable<T[K]> extends Array<any>
+      [K in keyof T & string]: NonNullable<T[K]> extends Primitive
         ? `${P}${K}`
-        : NonNullable<T[K]> extends Record<string, any>
-          ? FlattenObjectKeys<NonNullable<T[K]>, `${P}${K}.`, PrevDepth[D]>
-          : `${P}${K}`
-}[keyof T & string]
+        : NonNullable<T[K]> extends Array<any>
+          ? `${P}${K}`
+          : NonNullable<T[K]> extends Record<string, any>
+            ? FlattenObjectKeys<NonNullable<T[K]>, `${P}${K}.`, PrevDepth[D]>
+            : `${P}${K}`
+    }[keyof T & string]
