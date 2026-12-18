@@ -1,4 +1,4 @@
-import { t as e } from "../ZodForm-BevuJKp7.js";
+import { t as e } from "../ZodForm-Cf51JVq8.js";
 //#region src/boot/register.ts
 function t({ app: t }) {
 	t.component("ZodForm", e);

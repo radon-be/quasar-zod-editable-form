@@ -20,14 +20,15 @@ import type {
  */
 export function flattenSchema(schema: z.ZodTypeAny, prefix = ''): Record<string, z.ZodTypeAny> {
   const flat: Record<string, z.ZodTypeAny> = {}
+  const root = unwrapSchema(schema)
 
-  if (schema instanceof z.ZodObject) {
-    for (const key in schema.shape) {
-      const fieldSchema = schema.shape[key]
+  if (root instanceof z.ZodObject) {
+    for (const key in root.shape) {
+      const fieldSchema = root.shape[key] as z.ZodTypeAny
       const newKey = prefix ? `${prefix}.${key}` : key
 
-      // unwrap optional or nullable types
-      const unwrapped = fieldSchema._def?.innerType || fieldSchema
+      // unwrap optional / nullable / default / readonly ... at any depth
+      const unwrapped = unwrapSchema(fieldSchema)
 
       if (unwrapped instanceof z.ZodObject) {
         Object.assign(flat, flattenSchema(unwrapped, newKey))
@@ -39,6 +40,46 @@ export function flattenSchema(schema: z.ZodTypeAny, prefix = ''): Record<string,
 
   return flat
 }
+
+// Wrapper types whose `innerType` is the schema that describes the editable value.
+const WRAPPER_TYPES = new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'nonoptional'])
+
+function getDef(schema: unknown): Record<string, any> | undefined {
+  const s = schema as any
+  return s?._zod?.def ?? s?._def
+}
+
+/**
+ * Strip wrappers (optional, nullable, default, readonly, catch, ...) in a loop, so that
+ * `z.string().nullable().optional()` resolves to the `z.string()` inside. A pipe (as created by
+ * `.transform()` or `.pipe()`) resolves to its input side, since that is the value the form edits.
+ */
+export function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
+  let current: any = schema
+  for (let depth = 0; depth < 32; depth++) {
+    const def = getDef(current)
+    if (!def) break
+    if (WRAPPER_TYPES.has(def.type) && def.innerType) current = def.innerType
+    else if (def.type === 'pipe' && def.in) current = def.in
+    else break
+  }
+  return current
+}
+
+/** Formats set on the schema itself (`z.int()`, `z.iso.date()`) or through a format check (`.int()`, `.date()`). */
+function getFormats(schema: unknown): string[] {
+  const def = getDef(schema)
+  if (!def) return []
+  const formats: string[] = []
+  if (typeof def.format === 'string') formats.push(def.format)
+  for (const check of def.checks ?? []) {
+    const checkDef = getDef(check)
+    if (typeof checkDef?.format === 'string') formats.push(checkDef.format)
+  }
+  return formats
+}
+
+const INTEGER_FORMATS = new Set(['safeint', 'int32', 'uint32'])
 
 // safely get nested value
 export function getNestedValue(obj: any, path: string) {
@@ -66,6 +107,16 @@ type FormFieldMetaBase<K extends string = string> = {
   propertySchema: z.ZodTypeAny
   editable: boolean
   clearable?: boolean
+  hint?: string
+}
+
+type FormFieldMetaBooleanToggle<K extends string = string> = FormFieldMetaBase<K> & {
+  controlType: 'toggle'
+  options?: never
+  optionLabel?: never
+  optionValue?: never
+  multiple?: never
+  rows?: never
 }
 
 type FormFieldMetaNoComponent<K extends string = string> = FormFieldMetaBase<K> & {
@@ -118,6 +169,7 @@ export type FormFieldMeta<K extends string = string> =
   | FormFieldMetaNoComponent<K>
   | FormFieldMetaText<K>
   | FormFieldMetaTextarea<K>
+  | FormFieldMetaBooleanToggle<K>
   | FormFieldMetaSelect<K>
   | FormFieldMetaToggleOrCheckbox<K>
   | FormFieldMetaRadio<K>
@@ -130,23 +182,23 @@ function defaultLabel(path: string) {
   return capitalize(path.split('.').slice(-1)[0] ?? path)
 }
 
-function inferPropertyEditType(schema: z.ZodTypeAny): PropertyEditType {
-  const unwrapped = (schema as any)?._def?.innerType ?? schema
+export function inferPropertyEditType(schema: z.ZodTypeAny): PropertyEditType {
+  const unwrapped = unwrapSchema(schema)
+  // Use the zod 4 def type, not instanceof: z.int() is a ZodNumberFormat and z.iso.date() / z.email() are not ZodString.
+  const type = getDef(unwrapped)?.type
 
-  if (unwrapped instanceof z.ZodBoolean) return 'boolean'
-  if (unwrapped instanceof z.ZodEnum || unwrapped instanceof z.enum) return 'static-enum'
+  if (type === 'boolean') return 'boolean'
+  if (type === 'enum') return 'static-enum'
 
-  if (unwrapped instanceof z.ZodNumber) {
-    const checks = (unwrapped as any)?._def?.checks ?? []
-    const isInt = checks.some((c: any) => c.kind === 'int' || c.check === 'int')
-    return isInt ? 'integer' : 'real'
+  if (type === 'number') {
+    return getFormats(unwrapped).some((f) => INTEGER_FORMATS.has(f)) ? 'integer' : 'real'
   }
 
-  if (unwrapped instanceof z.ZodString) {
-    const checks = (unwrapped as any)?._def?.checks ?? []
-    if (checks.some((c: any) => c.kind === 'datetime' || c.format === 'datetime')) return 'date-time'
-    if (checks.some((c: any) => c.kind === 'date' || c.format === 'date')) return 'date'
-    if (checks.some((c: any) => c.kind === 'time' || c.format === 'time')) return 'time'
+  if (type === 'string') {
+    const formats = getFormats(unwrapped)
+    if (formats.includes('datetime')) return 'date-time'
+    if (formats.includes('date')) return 'date'
+    if (formats.includes('time')) return 'time'
     return 'string'
   }
 
@@ -198,6 +250,14 @@ export function mapSchemaToFormFields<TSchema extends z.ZodTypeAny>(args: {
       propertyEditType,
       editable: editableGlobal && editableByProp && (extra.editable ?? true),
       clearable: extra.clearable,
+      hint: extra.hint,
+    }
+
+    if (propertyEditType === 'boolean' && extra.controlType === 'toggle' && !extra.options) {
+      return {
+        ...base,
+        controlType: 'toggle',
+      }
     }
 
     if (extra.controlType === 'radio') {
@@ -221,7 +281,7 @@ export function mapSchemaToFormFields<TSchema extends z.ZodTypeAny>(args: {
       }
     }
 
-    if (extra.controlType === 'checkbox' || extra.controlType === 'toggle') {
+    if ((extra.controlType === 'checkbox' || extra.controlType === 'toggle') && 'options' in extra && extra.options) {
       return {
         ...base,
         controlType: extra.controlType,

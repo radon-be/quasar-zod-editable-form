@@ -13,6 +13,12 @@ import type { ExtraPropertyOptions, PropertyEditControlType, PropertyEditType, P
  * @returns
  */
 export declare function flattenSchema(schema: z.ZodTypeAny, prefix?: string): Record<string, z.ZodTypeAny>;
+/**
+ * Strip wrappers (optional, nullable, default, readonly, catch, ...) in a loop, so that
+ * `z.string().nullable().optional()` resolves to the `z.string()` inside. A pipe (as created by
+ * `.transform()` or `.pipe()`) resolves to its input side, since that is the value the form edits.
+ */
+export declare function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny;
 export declare function getNestedValue(obj: any, path: string): any;
 export declare function setNestedValue<T extends object>(obj: MaybeRefOrGetter<T>, path: string, value: unknown): void;
 type FormFieldMetaBase<K extends string = string> = {
@@ -22,6 +28,15 @@ type FormFieldMetaBase<K extends string = string> = {
     propertySchema: z.ZodTypeAny;
     editable: boolean;
     clearable?: boolean;
+    hint?: string;
+};
+type FormFieldMetaBooleanToggle<K extends string = string> = FormFieldMetaBase<K> & {
+    controlType: 'toggle';
+    options?: never;
+    optionLabel?: never;
+    optionValue?: never;
+    multiple?: never;
+    rows?: never;
 };
 type FormFieldMetaNoComponent<K extends string = string> = FormFieldMetaBase<K> & {
     controlType?: never;
@@ -63,7 +78,8 @@ type FormFieldMetaRadio<K extends string = string> = FormFieldMetaBase<K> & {
     multiple?: never;
     rows?: never;
 };
-export type FormFieldMeta<K extends string = string> = FormFieldMetaNoComponent<K> | FormFieldMetaText<K> | FormFieldMetaTextarea<K> | FormFieldMetaSelect<K> | FormFieldMetaToggleOrCheckbox<K> | FormFieldMetaRadio<K>;
+export type FormFieldMeta<K extends string = string> = FormFieldMetaNoComponent<K> | FormFieldMetaText<K> | FormFieldMetaTextarea<K> | FormFieldMetaBooleanToggle<K> | FormFieldMetaSelect<K> | FormFieldMetaToggleOrCheckbox<K> | FormFieldMetaRadio<K>;
+export declare function inferPropertyEditType(schema: z.ZodTypeAny): PropertyEditType;
 export declare function mapSchemaToFormFields<TSchema extends z.ZodTypeAny>(args: {
     schema: TSchema;
     editable?: boolean;

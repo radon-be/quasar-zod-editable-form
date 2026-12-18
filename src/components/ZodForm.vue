@@ -9,6 +9,7 @@
         :label="field.label"
         :error="!!errors[field.key]"
         :error-message="errors[field.key]"
+        :hint="field.hint"
       />
       <q-input
         v-else-if="field.propertyEditType === 'string' && field.controlType === 'textarea'"
@@ -20,6 +21,7 @@
         :rows="field.rows ?? 3"
         :error="!!errors[field.key]"
         :error-message="errors[field.key]"
+        :hint="field.hint"
       />
       <q-input
         v-else-if="field.propertyEditType === 'real' || field.propertyEditType === 'integer'"
@@ -29,7 +31,15 @@
         :disable="!field.editable"
         :error="!!errors[field.key]"
         :error-message="errors[field.key]"
+        :hint="field.hint"
         type="number"
+      />
+      <q-toggle
+        v-else-if="field.propertyEditType === 'boolean' && field.controlType === 'toggle'"
+        :model-value="getNestedValue(workingModel, field.key)"
+        @update:model-value="(val) => updateField(field, val)"
+        :label="field.label"
+        :disable="!field.editable"
       />
       <q-checkbox
         v-else-if="field.propertyEditType === 'boolean'"
@@ -53,6 +63,7 @@
           :multiple="field.multiple"
           :error="!!errors[field.key]"
           :error-message="errors[field.key]"
+          :hint="field.hint"
           emit-value
           map-options
           options-dense
@@ -93,6 +104,7 @@
         :disable="!field.editable"
         :error="!!errors[field.key]"
         :error-message="errors[field.key]"
+        :hint="field.hint"
         @click="field.editable ? popupRefs[field.key]?.show() : null"
       >
         <template #append>
@@ -141,10 +153,22 @@
       </q-input>
       <template v-else-if="field.propertyEditType === 'custom'">
         <slot
+          v-if="slots[`field-${field.key}`]"
           :name="`field-${field.key}`"
           :field="field"
           :model-value="getNestedValue(workingModel, field.key)"
           :update-model-value="(val: unknown) => updateField(field, val)"
+        />
+        <!-- No editor for this schema type and no slot: show the field read-only instead of dropping it silently. -->
+        <q-input
+          v-else
+          :model-value="formatUnknownValue(getNestedValue(workingModel, field.key))"
+          :label="field.label"
+          :hint="`No editor for this field type. Provide a #field-${field.key} slot or set extraPropertyOptions.propertyEditType.`"
+          :error="!!errors[field.key]"
+          :error-message="errors[field.key]"
+          readonly
+          disable
         />
       </template>
     </template>
@@ -153,7 +177,7 @@
         v-if="props.actions?.includes('confirm')"
         @click="handleConfirm"
         :label="i18nLabels.confirm"
-        :disable="!props.editable || !isDirty"
+        :disable="!props.editable || (props.confirmRequiresChange && !isDirty)"
       />
       <q-btn
         v-if="props.actions?.includes('reset')"
@@ -168,8 +192,20 @@
 <script lang="ts" setup generic="TSchema extends z.ZodTypeAny">
 import type z from 'zod'
 import type { ExtraPropertyOptions, I18nLabels, PropertyEditType, PropertyKeyType } from '../types/form.type'
-import { date, QBtn, QInput, QCheckbox, QSelect, QIcon, QDate, QTime, QPopupProxy, QOptionGroup } from 'quasar'
-import { computed, ref, watch } from 'vue'
+import {
+  date,
+  QBtn,
+  QInput,
+  QCheckbox,
+  QToggle,
+  QSelect,
+  QIcon,
+  QDate,
+  QTime,
+  QPopupProxy,
+  QOptionGroup,
+} from 'quasar'
+import { computed, ref, toRaw, useSlots, watch } from 'vue'
 import { getNestedValue, setNestedValue, mapSchemaToFormFields, type FormFieldMeta } from '../utils/flatten.util'
 import { useDateTimeModel } from '../composables/datetime-composables'
 import { useZodFormI18n } from '../composables/useZodFormI18n'
@@ -191,6 +227,11 @@ type FormOptions = {
   extraPropertyOptions?: Partial<Record<PropertyKey, ExtraPropertyOptions>>
   actions?: ('confirm' | 'reset')[]
   showActions?: boolean
+  /**
+   * When true (default) the Confirm button stays disabled until the user changes something.
+   * Set to false for forms that start an action from valid defaults.
+   */
+  confirmRequiresChange?: boolean
   i18n?: Partial<I18nLabels>
   order?: PropertyKey[]
   onConfirm?: (model: PropertyValue<TSchema>) => Promise<boolean> | boolean
@@ -199,6 +240,7 @@ type FormOptions = {
 const props = withDefaults(defineProps<FormOptions>(), {
   editable: true,
   showActions: true,
+  confirmRequiresChange: true,
   actions: () => ['confirm', 'reset'],
 })
 
@@ -224,7 +266,30 @@ const errors = defineModel<Partial<Record<PropertyKey, string>>>('errors', {
   default: () => ({}),
 })
 
-const workingModel = ref<PropertyValue<TSchema>>(props.schema.parse(model.value))
+const slots = useSlots()
+
+function cloneModel<T>(value: T): T {
+  const raw = toRaw(value)
+  try {
+    return structuredClone(raw)
+  } catch {
+    // values structuredClone can't handle (functions, class instances with private state, ...)
+    return raw == null ? raw : (JSON.parse(JSON.stringify(raw)) as T)
+  }
+}
+
+/**
+ * The editable copy of a model: the parsed model when it satisfies the schema (applies defaults and
+ * transforms), otherwise a clone of the raw model. A start model that fails the schema (e.g. a new
+ * record whose required fields are still empty) must still render; validation happens on Confirm.
+ */
+function toWorkingModel(value: PropertyValue<TSchema> | undefined): PropertyValue<TSchema> {
+  const parsed = props.schema.safeParse(value ?? {})
+  if (parsed.success) return parsed.data
+  return cloneModel((value ?? {}) as PropertyValue<TSchema>)
+}
+
+const workingModel = ref<PropertyValue<TSchema>>(toWorkingModel(model.value))
 const popupRefs = ref<Record<string, InstanceType<typeof QPopupProxy> | null>>({})
 const { dateOrTimeModel } = useDateTimeModel(workingModel)
 const dateTimeStep = ref<'date' | 'time'>('date')
@@ -232,8 +297,7 @@ const dateTimeStep = ref<'date' | 'time'>('date')
 watch(
   () => model.value,
   (newVal) => {
-    const parsed = props.schema.safeParse(newVal ?? {})
-    if (parsed.success) workingModel.value = parsed.data
+    workingModel.value = toWorkingModel(newVal)
   },
   { deep: true },
 )
@@ -273,7 +337,37 @@ const orderedFields = computed(() => {
   return result
 })
 
-const isDirty = computed(() => JSON.stringify(workingModel.value) !== JSON.stringify(model.value))
+// Compare against the start model as the working model saw it (after defaults/transforms), so a schema
+// with .default() or transforms doesn't make a pristine form dirty.
+const baselineModel = computed(() => toWorkingModel(model.value))
+const isDirty = computed(() => JSON.stringify(workingModel.value) !== JSON.stringify(baselineModel.value))
+
+const warnedCustomFields = new Set<string>()
+watch(
+  orderedFields,
+  (list) => {
+    for (const field of list) {
+      if (field.propertyEditType !== 'custom' || slots[`field-${field.key}`] || warnedCustomFields.has(field.key)) continue
+      warnedCustomFields.add(field.key)
+      console.warn(
+        `[ZodForm] Field "${field.key}" has a schema type ZodForm can't edit. Provide a #field-${field.key} slot or set extraPropertyOptions.propertyEditType.`,
+      )
+    }
+  },
+  { immediate: true },
+)
+
+const formatUnknownValue = (val: unknown) => {
+  if (val == null) return ''
+  if (typeof val === 'object') {
+    try {
+      return JSON.stringify(val)
+    } catch {
+      return String(val)
+    }
+  }
+  return String(val)
+}
 
 const coerceFieldValue = (fieldType: string, val: unknown) => {
   if (fieldType === 'integer') {
@@ -316,7 +410,7 @@ const handleConfirm = async () => {
 }
 
 const handleReset = () => {
-  workingModel.value = props.schema.parse(model.value)
+  workingModel.value = toWorkingModel(model.value)
   errors.value = {}
 }
 

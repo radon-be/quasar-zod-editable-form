@@ -34,6 +34,10 @@ quasar ext add @radon-be/zod-form
 - **Configurable behavior** through `show-properties`, `hide-properties`, `editable-properties`, and `order`
 - **Exposed API** with `confirm()`, `reset()`, and `isDirty`
 
+> **`v-model` only updates on Confirm.** Edits happen in an internal working copy. The bound model is
+> replaced only after the schema validates and `on-confirm` returns `true` (or isn't set). Read the
+> in-progress values through a `field-*` slot or call `confirm()` yourself if you need them earlier.
+
 ### IntelliSense
 
 For TypeScript prop IntelliSense in Vue templates, make sure Volar is enabled.
@@ -147,22 +151,23 @@ const handleConfirm = async (validated: User) => {
 
 ## Props
 
-| Prop                     | Type                                        | Description                                                                             |
-| ------------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `model-key`              | `PropertyKey`                               | **Required** unique identifier property for the model.                                  |
-| `schema`                 | `ZodType`                                   | **Required** Zod schema used for field generation and validation.                       |
-| `model-value`            | `Object`                                    | Two-way bound model via `v-model`.                                                      |
-| `errors`                 | `Object`                                    | Two-way bound field errors via `v-model:errors`.                                        |
-| `show-properties`        | `PropertyKey[] \| ['*']`                    | Only render the specified properties. Use `['*']` to show all.                          |
-| `hide-properties`        | `PropertyKey[] \| ['*']`                    | Hide specified properties from rendering.                                               |
-| `editable-properties`    | `PropertyKey[] \| ['*']`                    | Limit editability to selected properties.                                               |
-| `editable`               | `boolean`                                   | Global edit mode switch. Default: `true`.                                               |
-| `extra-property-options` | `Record<PropertyKey, ExtraPropertyOptions>` | Per-field overrides for editor type, control, labels, options, and behavior.            |
-| `actions`                | `('confirm' \| 'reset')[]`                  | Enables action buttons. Default: `['confirm', 'reset']`.                                |
-| `show-actions`           | `boolean`                                   | Shows or hides the action button row. Default: `true`.                                  |
-| `i18n`                   | `Partial<I18nLabels>`                       | Override labels for actions and date/time picker buttons.                               |
-| `order`                  | `PropertyKey[]`                             | Preferred property order. Unlisted visible properties are appended.                     |
-| `on-confirm`             | `(model) => Promise<boolean> \| boolean`    | Callback after successful validation; model is committed only when this returns `true`. |
+| Prop                      | Type                                        | Description                                                                                                                              |
+| ------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `model-key`               | `PropertyKey`                               | **Required** unique identifier property for the model.                                                                                   |
+| `schema`                  | `ZodType`                                   | **Required** Zod schema used for field generation and validation.                                                                        |
+| `model-value`             | `Object`                                    | Two-way bound model via `v-model`.                                                                                                       |
+| `errors`                  | `Object`                                    | Two-way bound field errors via `v-model:errors`.                                                                                         |
+| `show-properties`         | `PropertyKey[] \| ['*']`                    | Only render the specified properties. Use `['*']` to show all.                                                                           |
+| `hide-properties`         | `PropertyKey[] \| ['*']`                    | Hide specified properties from rendering.                                                                                                |
+| `editable-properties`     | `PropertyKey[] \| ['*']`                    | Limit editability to selected properties.                                                                                                |
+| `editable`                | `boolean`                                   | Global edit mode switch. Default: `true`.                                                                                                |
+| `extra-property-options`  | `Record<PropertyKey, ExtraPropertyOptions>` | Per-field overrides for editor type, control, labels, options, and behavior.                                                             |
+| `actions`                 | `('confirm' \| 'reset')[]`                  | Enables action buttons. Default: `['confirm', 'reset']`.                                                                                 |
+| `show-actions`            | `boolean`                                   | Shows or hides the action button row. Default: `true`.                                                                                   |
+| `confirm-requires-change` | `boolean`                                   | Keep Confirm disabled until the user changes something. Default: `true`. Set `false` for forms that start an action from valid defaults. |
+| `i18n`                    | `Partial<I18nLabels>`                       | Override labels for actions and date/time picker buttons.                                                                                |
+| `order`                   | `PropertyKey[]`                             | Preferred property order. Unlisted visible properties are appended.                                                                      |
+| `on-confirm`              | `(model) => Promise<boolean> \| boolean`    | Callback after successful validation; model is committed only when this returns `true`.                                                  |
 
 ### Extra Property Options
 
@@ -170,7 +175,8 @@ Use `extra-property-options` to override field behavior with explicit control ov
 
 - **Type override** via `propertyEditType`: `string`, `integer`, `real`, `static-enum`, `foreign-key`, `boolean`, `date`, `time`, `date-time`, `custom`
 - **Control override** via `controlType`: `select`, `checkbox`, `toggle`, `radio`, `text`, `textarea`
-- **Presentation settings**: `label`, `editable`, `clearable`, `rows`
+- **Presentation settings**: `label`, `editable`, `clearable`, `rows`, `hint` (helper text under the input)
+- **Boolean as toggle**: `{ controlType: 'toggle' }` on a boolean field renders a `q-toggle` instead of a checkbox
 - **Selection settings**: `options`, `optionLabel`, `optionValue`, `multiple`
 
 ## Internationalization (i18n)
@@ -299,6 +305,32 @@ const i18nLabels = ref({
 })
 ```
 
+### Type detection
+
+Field types are inferred from the schema after stripping wrappers (`optional`, `nullable`, `default`,
+`readonly`, `catch`, at any depth; a `.transform()` uses its input type):
+
+| Schema                                            | Field type    |
+| ------------------------------------------------- | ------------- |
+| `z.string()`, `z.email()`, `z.uuid()`, ...        | `string`      |
+| `z.int()`, `z.number().int()`, `z.int32()`        | `integer`     |
+| `z.number()`                                      | `real`        |
+| `z.boolean()`                                     | `boolean`     |
+| `z.enum([...])`                                   | `static-enum` |
+| `z.iso.datetime()`, `z.string().datetime()`       | `date-time`   |
+| `z.iso.date()`, `z.string().date()`               | `date`        |
+| `z.iso.time()`, `z.string().time()`               | `time`        |
+| anything else (arrays, `z.date()`, literals, ...) | `custom`      |
+
+A `custom` field without a `field-{propertyKey}` slot renders read-only with a hint, and logs a console
+warning, instead of disappearing.
+
+### Start model
+
+The start model doesn't have to satisfy the schema. A new record whose required fields are still empty
+(`name: ''` with `z.string().min(1)`) renders as is; validation happens on Confirm. You don't need to
+loosen the schema to make the form render.
+
 ## Slots
 
 Use dynamic field slots to fully customize rendering for a specific property.
@@ -318,7 +350,7 @@ The component exposes methods and state through `ref`:
 
 - `confirm()`: validates and commits data to `v-model` when successful
 - `reset()`: resets working data and clears `errors`
-- `isDirty`: `true` when working model differs from the bound model
+- `isDirty`: `true` when the working model differs from the bound model (both compared after schema defaults and transforms, so a pristine form with `.default()` fields is not dirty)
 
 ## Validation Flow
 

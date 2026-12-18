@@ -1,6 +1,6 @@
 {
   "name": "@radon-be/quasar-app-extension-zod-form",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A Quasar form component that uses Zod typing to render form elements.",
   "type": "module",
   "author": "@radon-be",
@@ -12,7 +12,8 @@
     "build": "node -e \"require('fs').rmSync('dist', {recursive:true,force:true})\" && npm run build:js && npm run build:types",
     "preview": "vite preview",
     "prepublishOnly": "npm run build",
-    "pack:local": "npm run build && npm pack --pack-destination playground-for-package"
+    "pack:local": "npm run build && npm pack --pack-destination playground-for-package",
+    "test": "node --test tests/"
   },
   "main": "dist/components.js",
   "types": "dist/types/components.d.ts",

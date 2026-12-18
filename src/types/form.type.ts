@@ -26,6 +26,18 @@ export type ExtraPropertyOptionsBase = {
   propertySchema?: z.ZodType
   editable?: boolean
   clearable?: boolean
+  /** Helper text shown below the input (passed to q-input / q-select as `hint`). */
+  hint?: string
+}
+
+/** A boolean field rendered as a q-toggle instead of the default q-checkbox. */
+export type ExtraPropertyOptionsBooleanToggle = ExtraPropertyOptionsBase & {
+  propertyEditType?: 'boolean'
+  controlType: 'toggle'
+  options?: never
+  optionLabel?: never
+  optionValue?: never
+  multiple?: never
 }
 
 export type ExtraPropertyOptionsTextInput = ExtraPropertyOptionsBase & {
@@ -80,6 +92,7 @@ export type ExtraPropertyOptions<T extends ExtraPropertyOptionSelectLike = Extra
   | ExtraPropertyOptionsNoComponent
   | ExtraPropertyOptionsTextInput
   | ExtraPropertyOptionsTextarea
+  | ExtraPropertyOptionsBooleanToggle
   | ExtraPropertyOptionsSelect<T>
   | ExtraPropertyOptionsToggleOrCheckbox<T>
   | ExtraPropertyOptionsRadio<T>

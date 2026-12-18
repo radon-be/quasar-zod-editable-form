@@ -12,6 +12,11 @@ declare const __VLS_export: <TSchema extends z.ZodTypeAny>(__VLS_props: NonNulla
         extraPropertyOptions?: Partial<Record<PropertyKeyType<z.core.output<TSchema>>, ExtraPropertyOptions>>;
         actions?: ("confirm" | "reset")[];
         showActions?: boolean;
+        /**
+         * When true (default) the Confirm button stays disabled until the user changes something.
+         * Set to false for forms that start an action from valid defaults.
+         */
+        confirmRequiresChange?: boolean;
         i18n?: Partial<I18nLabels>;
         order?: PropertyKeyType<z.core.output<TSchema>>[];
         onConfirm?: (model: z.core.output<TSchema>) => Promise<boolean> | boolean;
